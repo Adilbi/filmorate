@@ -1,21 +1,27 @@
 package com.filmorate.service;
 
 import com.filmorate.exception.NotFoundException;
+import com.filmorate.exception.ValidationException;
 import com.filmorate.model.User;
-import com.filmorate.storage.user.InMemoryUserStorage;
-import com.filmorate.storage.user.UserStorage;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@SpringBootTest
+@Transactional
 class UserServiceTest {
-    private UserStorage userStorage = new InMemoryUserStorage();
-    private UserService userService = new UserService(userStorage);
+
+    @Autowired
+    private UserService userService;
 
     private User createUser(String login) {
         User user = new User();
@@ -28,26 +34,27 @@ class UserServiceTest {
 
 
     @Test
-    void shouldAddFriendToBoth() {
+    void shouldAddFriendOneWay() {
         User adilbi = createUser("adilbi");
         User kamila = createUser("kamila");
 
         userService.addFriend(adilbi.getId(), kamila.getId());
 
-        assertTrue(userService.findById(adilbi.getId()).getFriends().contains(kamila.getId()));
-        assertTrue(userService.findById(kamila.getId()).getFriends().contains(adilbi.getId()));
+        List<Long> adilbiFriends = userService.getFriends(adilbi.getId()).stream()
+                .map(User::getId)
+                .toList();
+        assertEquals(List.of(kamila.getId()), adilbiFriends);
+        assertTrue(userService.getFriends(kamila.getId()).isEmpty());
     }
 
     @Test
-    void shouldRemoveFriendFromBoth() {
+    void shouldRemoveFriend() {
         User adilbi = createUser("adilbi");
         User kamila = createUser("kamila");
-
         userService.addFriend(adilbi.getId(), kamila.getId());
-
         userService.removeFriend(adilbi.getId(), kamila.getId());
-        assertTrue(userService.findById(adilbi.getId()).getFriends().isEmpty());
-        assertTrue(userService.findById(kamila.getId()).getFriends().isEmpty());
+        assertTrue(userService.getFriends(adilbi.getId()).isEmpty());
+
     }
 
     @Test
@@ -69,9 +76,12 @@ class UserServiceTest {
         User adilbi = createUser("adilbi");
         User kamila = createUser("kamila");
         User dilnaz = createUser("dilnaz");
+
         userService.addFriend(adilbi.getId(), kamila.getId());
-        userService.addFriend(kamila.getId(), dilnaz.getId());
+        userService.addFriend(dilnaz.getId(), kamila.getId());
+
         List<User> commonFriends = userService.getCommonFriends(adilbi.getId(), dilnaz.getId());
+
         assertEquals(1, commonFriends.size());
         assertEquals(kamila.getId(), commonFriends.get(0).getId());
     }
@@ -81,7 +91,6 @@ class UserServiceTest {
         User adilbi = createUser("adilbi");
         User kamila = createUser("kamila");
         userService.addFriend(adilbi.getId(), kamila.getId());
-
         User update = new User();
         update.setId(adilbi.getId());
         update.setEmail("adilbi@gmail.com");
@@ -91,8 +100,12 @@ class UserServiceTest {
 
         userService.update(update);
         User saved = userService.findById(adilbi.getId());
+        List<Long> adilbiFriends = userService.getFriends(adilbi.getId()).stream()
+                .map(User::getId)
+                .toList();
+        assertEquals(List.of(kamila.getId()), adilbiFriends);
         assertEquals("adilbi new", saved.getName());
-        assertTrue(saved.getFriends().contains(kamila.getId()));
+        assertTrue(userService.getFriends(kamila.getId()).isEmpty());
     }
 
     @Test
@@ -101,5 +114,29 @@ class UserServiceTest {
         assertThrows(NotFoundException.class, () -> userService.addFriend(adilbi.getId(), 99L));
     }
 
+    @Test
+    void shouldThrowWhenAddSelfAsFriend() {
+        User adilbi = createUser("adilbi");
+        assertThrows(ValidationException.class, () -> userService.addFriend(adilbi.getId(), adilbi.getId()));
+    }
 
+    @Test
+    void shouldNotThrowWhenRemoveNotFriend() {
+        User adilbi = createUser("adilbi");
+        User kamila = createUser("kamila");
+        assertDoesNotThrow(() -> userService.removeFriend(adilbi.getId(), kamila.getId()));
+    }
+
+    @Test
+    void shouldReturnEmptyCommonFriends() {
+        User adilbi = createUser("adilbi");
+        User kamila = createUser("kamila");
+        User dilnaz = createUser("dilnaz");
+        User aruzhan = createUser("aruzhan");
+
+        userService.addFriend(adilbi.getId(), kamila.getId());
+        userService.addFriend(dilnaz.getId(), aruzhan.getId());
+
+        assertTrue(userService.getCommonFriends(adilbi.getId(), dilnaz.getId()).isEmpty());
+    }
 }

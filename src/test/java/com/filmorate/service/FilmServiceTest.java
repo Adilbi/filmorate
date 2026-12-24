@@ -1,26 +1,30 @@
 package com.filmorate.service;
 
 import com.filmorate.exception.NotFoundException;
+import com.filmorate.exception.ValidationException;
 import com.filmorate.model.Film;
+import com.filmorate.model.Genre;
+import com.filmorate.model.Mpa;
 import com.filmorate.model.User;
-import com.filmorate.storage.film.FilmStorage;
-import com.filmorate.storage.film.InMemoryFilmStorage;
-import com.filmorate.storage.user.InMemoryUserStorage;
-import com.filmorate.storage.user.UserStorage;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@Transactional
+@SpringBootTest
 class FilmServiceTest {
-    private FilmStorage filmStorage = new InMemoryFilmStorage();
-    private UserStorage userStorage = new InMemoryUserStorage();
-    private UserService userService = new UserService(userStorage);
-    private FilmService filmService = new FilmService(userService, filmStorage);
+    @Autowired
+    private UserService userService;
+    @Autowired
+    private FilmService filmService;
 
 
     private User createUser(String login) {
@@ -40,30 +44,59 @@ class FilmServiceTest {
         return filmService.create(film);
     }
 
+    private Film createFilm(String name, Integer mpaId, Integer... genreIds) {
+        Film film = new Film();
+        film.setName(name);
+        film.setDescription("desc " + name);
+        film.setReleaseDate(LocalDate.of(2000, 1, 1));
+        film.setDuration(120);
+        film.setMpa(new Mpa(mpaId, null));
+
+        List<Genre> genres = new ArrayList<>();
+        for (Integer id : genreIds) {
+            genres.add(new Genre(id, null));
+        }
+        film.setGenres(genres);
+
+        return filmService.create(film);
+    }
+
     @Test
     void shouldAddLike() {
+        Film other = createFilm("Other");
         Film film = createFilm("A");
         User user = createUser("adilbi");
         filmService.addLike(film.getId(), user.getId());
-        assertTrue(film.getLikes().contains(user.getId()));
+        List<Film> popular = filmService.getPopular(10);
+        assertEquals(film.getId(), popular.get(0).getId());
     }
 
     @Test
     void shouldNotDuplicateLike() {
-        Film film = createFilm("A");
-        User user = createUser("adilbi");
-        filmService.addLike(film.getId(), user.getId());
-        filmService.addLike(film.getId(), user.getId());
-        assertEquals(1, film.getLikes().size());
+        Film a = createFilm("A");
+        Film b = createFilm("B");
+        User u1 = createUser("adilbi");
+        User u2 = createUser("kamila");
+        filmService.addLike(a.getId(), u1.getId());
+        filmService.addLike(a.getId(), u1.getId());
+        filmService.addLike(b.getId(), u1.getId());
+        filmService.addLike(b.getId(), u2.getId());
+        List<Film> popular = filmService.getPopular(10);
+        assertEquals(b.getId(), popular.get(0).getId());
+
     }
 
     @Test
     void shouldRemoveLike() {
-        Film film = createFilm("A");
-        User user = createUser("adilbi");
-        filmService.addLike(film.getId(), user.getId());
-        filmService.removeLike(film.getId(), user.getId());
-        assertTrue(film.getLikes().isEmpty());
+        Film a = createFilm("A");
+        Film b = createFilm("B");
+        User u1 = createUser("adilbi");
+        User u2 = createUser("kamila");
+        filmService.addLike(a.getId(), u1.getId());
+        filmService.removeLike(a.getId(), u1.getId());
+        filmService.addLike(b.getId(), u1.getId());
+        List<Film> popular = filmService.getPopular(10);
+        assertEquals(b.getId(), popular.get(0).getId());
     }
 
     @Test
@@ -91,20 +124,20 @@ class FilmServiceTest {
 
     @Test
     void shouldKeepLikesAfterUpdate() {
-        Film film = createFilm("A");
-        User user = createUser("adilbi");
-        filmService.addLike(film.getId(), user.getId());
-
+        createFilm("Other");
+        Film a = createFilm("A");
+        User u1 = createUser("adilbi");
+        filmService.addLike(a.getId(), u1.getId());
         Film updated = new Film();
         updated.setName("Updated");
         updated.setDescription("Description new");
         updated.setReleaseDate(LocalDate.of(1896, 11, 1));
         updated.setDuration(120);
-        updated.setId(film.getId());
+        updated.setId(a.getId());
         filmService.update(updated);
-        Film saved = filmService.findById(film.getId());
+        Film saved = filmService.findById(a.getId());
         assertEquals("Updated", saved.getName());
-        assertTrue(saved.getLikes().contains(user.getId()));
+        assertEquals(a.getId(), filmService.getPopular(1).get(0).getId());
     }
 
     @Test
@@ -117,5 +150,56 @@ class FilmServiceTest {
     void shouldThrowWhenLikeUnknownFilm() {
         User user = createUser("adilbi");
         assertThrows(NotFoundException.class, () -> filmService.addLike(99L, user.getId()));
+    }
+
+    @Test
+    void shouldFillMpaNameOnCreate() {
+        Film film = createFilm("A", 3);
+        assertEquals("PG-13", film.getMpa().getName());
+    }
+
+    @Test
+    void shouldRemoveDuplicateGenresAndSort() {
+        Film film = createFilm("A", 1, 3, 1, 3);
+        List<Integer> ids = film.getGenres().stream().map(Genre::getId).toList();
+        assertEquals(List.of(1, 3), ids);
+        assertEquals("Комедия", film.getGenres().get(0).getName());
+    }
+
+    @Test
+    void shouldReplaceGenresOnUpdate() {
+        Film film = createFilm("A", 1, 1, 2);
+
+        Film updated = new Film();
+        updated.setId(film.getId());
+        updated.setName("A");
+        updated.setDescription("desc A");
+        updated.setReleaseDate(LocalDate.of(2000, 1, 1));
+        updated.setDuration(120);
+        updated.setMpa(new Mpa(1, null));
+        updated.setGenres(new ArrayList<>(List.of(new Genre(5, null))));
+        filmService.update(updated);
+
+        List<Integer> ids = filmService.findById(film.getId()).getGenres().stream()
+                .map(Genre::getId)
+                .toList();
+        assertEquals(List.of(5), ids);
+    }
+
+    @Test
+    void shouldThrowWhenMpaNotFound() {
+        assertThrows(NotFoundException.class, () -> createFilm("A", 999));
+    }
+
+    @Test
+    void shouldNotSaveFilmWhenGenreNotFound() {
+        int before = filmService.findAll().size();
+        assertThrows(NotFoundException.class, () -> createFilm("A", 1, 999));
+        assertEquals(before, filmService.findAll().size());
+    }
+
+    @Test
+    void shouldThrowWhenPopularCountNotPositive() {
+        assertThrows(ValidationException.class, () -> filmService.getPopular(0));
     }
 }

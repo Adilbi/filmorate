@@ -6,23 +6,33 @@ import com.filmorate.model.Film;
 import com.filmorate.service.FilmService;
 import com.filmorate.service.UserService;
 import com.filmorate.storage.film.FilmStorage;
-import com.filmorate.storage.film.InMemoryFilmStorage;
-import com.filmorate.storage.user.InMemoryUserStorage;
 import com.filmorate.storage.user.UserStorage;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+@SpringBootTest
+@Transactional
 class FilmControllerTest {
-    private FilmStorage filmStorage = new InMemoryFilmStorage();
-    private UserStorage userStorage = new InMemoryUserStorage();
-    private UserService userService = new UserService(userStorage);
-    private FilmService filmService = new FilmService(userService, filmStorage);
-    private FilmController controller = new FilmController(filmService);
+
+    @Autowired
+    private FilmStorage filmStorage;
+    @Autowired
+    private UserStorage userStorage;
+    @Autowired
+    private UserService userService;
+    @Autowired
+    private FilmService filmService;
+    @Autowired
+    private FilmController controller;
 
     private Film validFilm() {
         Film film = new Film();
@@ -37,7 +47,12 @@ class FilmControllerTest {
     void shouldCreateValidFilm() {
         Film film = validFilm();
         Film created = controller.create(film);
-        assertEquals(1, created.getId());
+        assertNotNull(created.getId());
+        Film loaded = controller.findById(created.getId());
+        assertEquals(film.getName(), loaded.getName());
+        assertEquals(film.getDescription(), loaded.getDescription());
+        assertEquals(film.getReleaseDate(), loaded.getReleaseDate());
+        assertEquals(film.getDuration(), loaded.getDuration());
     }
 
     @Test

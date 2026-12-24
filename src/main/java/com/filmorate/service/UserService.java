@@ -3,27 +3,27 @@ package com.filmorate.service;
 import com.filmorate.exception.NotFoundException;
 import com.filmorate.exception.ValidationException;
 import com.filmorate.model.User;
+import com.filmorate.storage.friend.FriendStorage;
 import com.filmorate.storage.user.UserStorage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 @Service
 public class UserService {
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
     private final UserStorage userStorage;
+    private final FriendStorage friendStorage;
 
-    @Autowired
-    public UserService(UserStorage userStorage) {
+
+    public UserService(@Qualifier("userDbStorage") UserStorage userStorage, FriendStorage friendStorage) {
         this.userStorage = userStorage;
+        this.friendStorage = friendStorage;
     }
 
     private User getUserOrThrow(Long id) {
@@ -32,38 +32,30 @@ public class UserService {
     }
 
     public void addFriend(Long userId, Long friendId) {
-        User user = getUserOrThrow(userId);
-        User friend = getUserOrThrow(friendId);
-        user.getFriends().add(friendId);
-        friend.getFriends().add(userId);
+        if (userId.equals(friendId)) {
+            throw new ValidationException("Пользователь не может добавить сам себя в друзья"); // 400
+        }
+        getUserOrThrow(userId);
+        getUserOrThrow(friendId);
+        friendStorage.addFriend(userId, friendId);
     }
 
     public void removeFriend(Long userId, Long friendId) {
-        User user = getUserOrThrow(userId);
-        User friend = getUserOrThrow(friendId);
-        user.getFriends().remove(friendId);
-        friend.getFriends().remove(userId);
+        getUserOrThrow(userId);
+        getUserOrThrow(friendId);
+        friendStorage.removeFriend(userId, friendId);
+
     }
 
     public List<User> getFriends(Long userId) {
-        User user = getUserOrThrow(userId);
-        List<User> result = new ArrayList<>();
-        for (Long friendId : user.getFriends()) {
-            result.add(getUserOrThrow(friendId));
-        }
-        return result;
+        getUserOrThrow(userId);
+        return friendStorage.getFriends(userId);
     }
 
     public List<User> getCommonFriends(Long userId, Long otherId) {
-        User user = getUserOrThrow(userId);
-        User other = getUserOrThrow(otherId);
-        Set<Long> commonFriends = new HashSet<>(user.getFriends());
-        commonFriends.retainAll(other.getFriends());
-        List<User> result = new ArrayList<>();
-        for (Long id : commonFriends) {
-            result.add(getUserOrThrow(id));
-        }
-        return result;
+        getUserOrThrow(userId);
+        getUserOrThrow(otherId);
+        return friendStorage.getCommonFriends(userId, otherId);
     }
 
     private void validate(User user) {
@@ -91,8 +83,7 @@ public class UserService {
 
     public User update(User user) {
         validate(user);
-        User existing = getUserOrThrow(user.getId());
-        user.setFriends(existing.getFriends());
+        getUserOrThrow(user.getId());
         User updatedUser = userStorage.update(user);
         log.info("Updated user with id={}", updatedUser.getId());
         return updatedUser;
