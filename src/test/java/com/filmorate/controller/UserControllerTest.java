@@ -4,20 +4,26 @@ import com.filmorate.exception.NotFoundException;
 import com.filmorate.exception.ValidationException;
 import com.filmorate.model.User;
 import com.filmorate.service.UserService;
-import com.filmorate.storage.user.InMemoryUserStorage;
-import com.filmorate.storage.user.UserStorage;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+@SpringBootTest
+@Transactional
 class UserControllerTest {
-    private UserStorage userStorage = new InMemoryUserStorage();
-    private UserService userService = new UserService(userStorage);
-    private UserController controller = new UserController(userService);
+    @Autowired
+    private UserService userService;
+    @Autowired
+    private UserController controller;
+
 
     private User validUser() {
         User user = new User();
@@ -32,7 +38,14 @@ class UserControllerTest {
     void shouldCreateUser() {
         User user = validUser();
         User created = controller.create(user);
-        assertEquals(1, created.getId());
+
+        assertNotNull(created.getId());
+
+        User loaded = controller.findById(created.getId());
+        assertEquals(user.getEmail(), loaded.getEmail());
+        assertEquals(user.getLogin(), loaded.getLogin());
+        assertEquals(user.getName(), loaded.getName());
+        assertEquals(user.getBirthday(), loaded.getBirthday());
     }
 
     @Test
